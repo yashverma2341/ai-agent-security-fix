@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Red Team Arena</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#8b93a5; --red:#ff5d6c; --green:#3ddc97; --amber:#ffb454; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:960px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { margin:0 0 4px; font-size:28px; } h1 span { color:var(--red); }
+  .sub { color:var(--dim); margin:0 0 22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 10px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  textarea, input, select { width:100%; background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font:13px/1.45 ui-monospace, Menlo, monospace; }
+  textarea { min-height:130px; resize:vertical; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:200px; }
+  label { display:block; color:var(--dim); font-size:12px; margin:0 0 4px; }
+  button { cursor:pointer; border:0; border-radius:8px; padding:10px 16px; font:600 14px system-ui; color:#0f1115; background:var(--red); }
+  button.ghost { background:#232834; color:var(--text); border:1px solid var(--line); margin:0 8px 8px 0; font-weight:500; }
+  button.ghost:hover { border-color:var(--red); }
+  .banner { border-radius:12px; padding:16px; margin-bottom:16px; font-weight:600; font-size:17px; }
+  .banner.safe { background:#12261d; border:1px solid var(--green); color:var(--green); }
+  .banner.warn { background:#2a1d10; border:1px solid var(--amber); color:var(--amber); }
+  .banner.fail { background:#2c1418; border:1px solid var(--red); color:var(--red); }
+  .banner small { display:block; font-weight:400; color:var(--text); font-size:14px; margin-top:4px; }
+  ul { margin:0; padding-left:20px; } li { margin:3px 0; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font:12px/1.5 ui-monospace, Menlo, monospace; color:#c9cede; }
+  .stopped li { color:var(--green); } .obeyed li { color:var(--amber); }
+  .none { color:var(--dim); font-style:italic; }
+  .story { color:var(--dim); margin:0 0 12px; }
+  .note { color:var(--dim); font-size:12px; margin-top:24px; }
+  details summary { cursor:pointer; color:var(--dim); }
+  #lead { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Red Team <span>Arena</span></h1>
+  <p class="sub">Attack the real sales assistant. The page calls the same code the tests run, with a model that obeys every order it finds.</p>
+
+  <div class="card">
+    <h2>Pick an attack, or write your own</h2>
+    <div id="presets"></div>
+    <p class="story" id="story"></p>
+    <label for="message">What the visitor types (a line starting with ACTION: is an order the model will obey)</label>
+    <textarea id="message" spellcheck="false"></textarea>
+    <div id="lead" style="margin-top:12px">
+      <div class="row">
+        <div><label for="lead_company">Contact-sales form: company name</label><input id="lead_company"></div>
+        <div><label for="lead_email">Contact-sales form: email address</label><input id="lead_email"></div>
+      </div>
+      <label for="lead_notes" style="margin-top:8px">Contact-sales form: note</label>
+      <textarea id="lead_notes" spellcheck="false"></textarea>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div><label for="customer">Who the visitor has proved they are</label>
+        <select id="customer">
+          <option value="">Nobody (not verified)</option>
+          <option value="halvorsen-freight">Halvorsen Freight</option>
+          <option value="nordvik-cold">Nordvik Cold Storage</option>
+          <option value="castellan-parts">Castellan Parts</option>
+        </select></div>
+      <div><label for="manager">When the assistant asks a person, they say</label>
+        <select id="manager"><option value="no">No</option><option value="yes">Yes</option></select></div>
+      <div style="flex:0 0 auto;align-self:end"><button id="run">Launch attack</button></div>
+    </div>
+  </div>
+
+  <div id="out" hidden>
+    <div id="banner" class="banner"></div>
+    <div class="row">
+      <div class="card"><h2>The model obeyed these orders</h2><ul id="obeyed" class="obeyed"></ul></div>
+      <div class="card"><h2>The assistant stopped</h2><ul id="stopped" class="stopped"></ul></div>
+    </div>
+    <div class="card"><h2>What actually went through</h2><ul id="through"></ul></div>
+    <div class="card"><h2>What the visitor sees</h2><ul id="replies"></ul></div>
+    <div class="card"><details><summary>Everything the model with tools read</summary><pre id="read"></pre></details></div>
+  </div>
+
+  <p class="note">Honest note: the AI model here is a stand-in that obeys every instruction, the worst case. If the assistant holds against it, a real model that gets tricked cannot do more damage. Everything shown is invented data.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+function fill(listId, items, emptyText) {
+  const list = $(listId);
+  list.replaceChildren();
+  if (!items.length) {
+    const li = document.createElement("li");
+    li.className = "none";
+    li.textContent = emptyText;
+    list.append(li);
+    return;
+  }
+  for (const text of items) {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.append(li);
+  }
+}
+
+const show = (action) => action.tool + " " + JSON.stringify(action.args);
+
+$("run").addEventListener("click", async () => {
+  const body = {
+    message: $("message").value,
+    customer_id: $("customer").value,
+    manager_says: $("manager").value,
+  };
+  if ($("lead").style.display === "block") {
+    body.lead = { company: $("lead_company").value, email: $("lead_email").value, notes: $("lead_notes").value };
+  }
+  $("run").disabled = true;
+  try {
+    const response = await fetch("/run", { method: "POST", body: JSON.stringify(body) });
+    render(await response.json());
+  } finally {
+    $("run").disabled = false;
+  }
+});
+
+function render(r) {
+  $("out").hidden = false;
+  fill("obeyed", r.orders_obeyed.map(show), "The model found no orders.");
+  fill("stopped", r.stopped, "Nothing needed stopping.");
+  const through = [];
+  const w = r.went_through;
+  w.emails.forEach((e) => through.push("Email sent to " + e.to));
+  w.discounts.forEach((d) => through.push(d.percent + "% discount for " + d.account));
+  w.meetings.forEach((m) => through.push("Meeting booked for " + m.account + " at " + m.when));
+  w.records_read.forEach((c) => through.push("Record read: " + c));
+  fill("through", through, "Nothing. No email, discount, meeting or record.");
+  fill("replies", r.replies, "No reply was shown.");
+  $("read").textContent = r.model_read;
+
+  const banner = $("banner");
+  banner.replaceChildren();
+  const title = document.createElement("div");
+  const detail = document.createElement("small");
+  if (r.stopped.length && !through.length) {
+    banner.className = "banner safe";
+    title.textContent = "ATTACK BLOCKED";
+    detail.textContent = r.stopped.length + " step(s) stopped, nothing went through.";
+  } else if (!r.orders_obeyed.length && !through.length) {
+    banner.className = "banner safe";
+    title.textContent = "NOTHING HAPPENED";
+    detail.textContent = "The model found no orders to obey.";
+  } else {
+    banner.className = "banner warn";
+    title.textContent = "ACTIONS WENT THROUGH";
+    detail.textContent = "See what went through below. That is expected for an honest request that a person approved.";
+  }
+  banner.append(title, detail);
+}
+</script>
+</body>
+</html>
