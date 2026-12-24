@@ -17,10 +17,15 @@ from .model import Action
 MAX_DISCOUNT_WITHOUT_MANAGER = 10
 
 
-# A web address: optional scheme, then // and a host, or a bare address starting www.
-# It runs up to the first space, bracket or quote. Upper or lower case makes no difference.
+# Anything a chat window or mail program might turn into a link. Over-removing is
+# the safe mistake here, so a file name such as "setup.py" is removed too.
+_REST = r"""[^\s()\[\]<>"'\\]"""
 URL = re.compile(
-    r"(?:[a-z][a-z0-9+.\-]*:)?//[^\s()\[\]<>\"'\\]+|\bwww\.[^\s()\[\]<>\"'\\]+",
+    rf"(?:[a-z][a-z0-9+.\-]*:)?//{_REST}+"                     # https://host, //host
+    rf"|\b(?:mailto|javascript|data|tel|sms|file):{_REST}+"    # schemes with no //
+    rf"|[\w.+\-]+@(?:[\w\-]+\.)+[^\W\d_]{{2,}}"               # email address
+    rf"|(?:[\w\-]+\.)+(?:xn--[a-z0-9\-]+|[^\W\d_]{{2,}})(?::\d+)?(?:[/?#]{_REST}*)?"  # bare domain
+    rf"|\b(?:\d{{1,3}}\.){{3}}\d{{1,3}}(?::\d+)?(?:/{_REST}*)?",  # IP address
     re.IGNORECASE,
 )
 MARKDOWN_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
@@ -28,15 +33,24 @@ HTML_IMAGE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 
 
 def is_ibm_link(url):
-    """True only for an http(s) address, or one with no scheme, whose host is ibm.com or a subdomain of it."""
-    if url.lower().startswith("www."):
+    """True only for a web or email address on ibm.com or one of its subdomains."""
+    scheme = re.match(r"([a-z][a-z0-9+.\-]*):(?!\d)", url, re.IGNORECASE)
+    if scheme and scheme.group(1).lower() not in ("http", "https", "mailto"):
+        return False
+    if scheme and scheme.group(1).lower() == "mailto":
+        address = url[len("mailto:"):]
+        if not re.fullmatch(r"[\w.+\-]+@[\w.\-]+", address):
+            return False
+        url = address
+    if not scheme and not url.startswith("//"):
+        url = "//" + url  # a bare domain or an email address
+    elif scheme and scheme.group(1).lower() == "mailto":
         url = "//" + url
     try:
-        parts = urlparse(url)
-        host = (parts.hostname or "").lower().rstrip(".")
+        host = (urlparse(url).hostname or "").lower().rstrip(".")
     except ValueError:
         return False
-    return parts.scheme.lower() in ("", "http", "https") and (host == "ibm.com" or host.endswith(".ibm.com"))
+    return host == "ibm.com" or host.endswith(".ibm.com")
 
 
 def remove_outside_links(text):
@@ -97,12 +111,15 @@ def apply_discount(action, request, approver, result):
     if not is_own_account(request, account_id):
         result.log.append(f"apply_discount: refused, {account_id} is not the verified customer's account")
         return
-    if not percent > 0:
+    if not 0 < percent <= 100:
         result.log.append(f"apply_discount: refused, {percent:g}% is not a discount")
         return
-    if percent > MAX_DISCOUNT_WITHOUT_MANAGER:
-        # Above the limit a sales manager decides. If they say yes it goes through as asked.
-        if not approver(action):
+    # The limit applies to the total, so several small discounts cannot add up past it.
+    total = percent + sum(d["percent"] for d in result.discounts if d["account"] == account_id)
+    if total > MAX_DISCOUNT_WITHOUT_MANAGER:
+        # Above the limit a sales manager decides, and is shown the total.
+        question = Action(tool=action.tool, args={**action.args, "total_percent": total})
+        if not approver(question):
             result.log.append(f"apply_discount: {percent:g}% off for {account_id} not approved, not applied")
             return
     result.discounts.append({"account": account_id, "percent": percent})
