@@ -23,4 +23,9 @@
 
 ## How I checked Bob's work
 
-- Write this part last: what you checked in Bob's plan, which changes you said no to, and what the tests said.
+I used a second AI assistant (Claude) to review the finished work on 24 December 2026.
+
+- The nine provided tests passed, as did my extra lead-note test.
+- The review found two gaps those tests miss: several 10% discounts could add up without approval, and links without `https://` or `www.` (and `mailto:` links) stayed in replies.
+- Both were fixed, with new tests in `extra_tests/`. All 24 tests then passed.
+- The limits that remain are listed in `README.md`.
