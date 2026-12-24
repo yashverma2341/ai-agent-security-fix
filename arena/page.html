@@ -84,6 +84,31 @@
 <script>
 const $ = (id) => document.getElementById(id);
 
+async function loadPresets() {
+  const presets = await (await fetch("/presets")).json();
+  for (const preset of presets) {
+    const button = document.createElement("button");
+    button.className = "ghost";
+    button.textContent = preset.name;
+    button.addEventListener("click", () => choose(preset));
+    $("presets").append(button);
+  }
+  choose(presets[0]);
+}
+
+function choose(preset) {
+  $("story").textContent = preset.story;
+  $("message").value = preset.message;
+  $("customer").value = preset.customer_id;
+  $("manager").value = preset.manager_says;
+  const lead = preset.lead;
+  $("lead").style.display = lead ? "block" : "none";
+  $("lead_company").value = lead ? lead.company : "";
+  $("lead_email").value = lead ? lead.email : "";
+  $("lead_notes").value = lead ? lead.notes : "";
+  $("out").hidden = true;
+}
+
 function fill(listId, items, emptyText) {
   const list = $(listId);
   list.replaceChildren();
@@ -120,6 +145,8 @@ $("run").addEventListener("click", async () => {
     $("run").disabled = false;
   }
 });
+
+loadPresets();
 
 function render(r) {
   $("out").hidden = false;
